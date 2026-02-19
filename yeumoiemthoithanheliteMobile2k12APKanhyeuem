@@ -1,0 +1,259 @@
+--[[
+    BLOX FRUIT AUTO FARMER PRO - MOBILE EDITION
+    Phiên bản: Full tính năng + Chống lag
+]]
+
+getgenv().Config = {
+    -- BẬT/TẮT TÍNH NĂNG
+    AutoCollect = true,
+    AutoServerHop = true,
+    AutoRaid = true,
+    AutoBuyChip = true,
+    
+    -- CẤU HÌNH SO SÁNH TRÁI
+    FruitPriority = {
+        "Dragon-Dragon", "Dough-Dough", "Leopard-Leopard",
+        "Venom-Venom", "Spirit-Spirit", "Control-Control",
+        "Shadow-Shadow", "Rumble-Rumble", "Buddha-Buddha", "Magma-Magma"
+    },
+    
+    -- TỐI ƯU HIỆU NĂNG
+    CheckInterval = 4,        -- Thời gian quét (giây)
+    ScanRadius = 150,         -- Bán kính quét
+    QualityLevel = 1,         -- Đồ họa thấp nhất
+    FPSBooster = true,        -- Tăng FPS
+    ServerHopDelay = 8,       -- Thời gian chờ đổi server
+    RaidDelay = 30,           -- Thời gian chờ giữa các raid
+}
+
+-- TẮT HIỆU ỨNG ĐỒ HỌA
+settings().Rendering.QualityLevel = getgenv().Config.QualityLevel
+game:GetService("RunService"):Set3dRenderingEnabled(false)
+
+-- BIẾN TOÀN CỤC
+local Player = game.Players.LocalPlayer
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+-- DATABASE GIÁ TRỊ TRÁI
+local FruitValue = {
+    ["Dragon"] = 100, ["Dough"] = 98, ["Leopard"] = 97,
+    ["Venom"] = 95, ["Spirit"] = 94, ["Control"] = 93,
+    ["Shadow"] = 92, ["Rumble"] = 88, ["Buddha"] = 87,
+    ["Magma"] = 86, ["Quake"] = 85, ["Love"] = 84,
+    ["Phoenix"] = 83, ["Light"] = 75, ["Dark"] = 74,
+    ["Flame"] = 73, ["Ice"] = 72, ["Sand"] = 71,
+    ["Bomb"] = 50, ["Spike"] = 49, ["Chop"] = 48,
+    ["Spring"] = 47, ["Kilo"] = 30
+}
+
+-- HÀM LẤY TRÁI HIỆN TẠI
+local function GetCurrentFruit()
+    local success, result = pcall(function()
+        return ReplicatedStorage.Remotes.CommF_:InvokeServer("getFruits")
+    end)
+    if success and result then
+        for _, fruit in pairs(result) do
+            if fruit.Type == "Blox Fruit" then
+                return fruit.Name
+            end
+        end
+    end
+    return nil
+end
+
+-- HÀM SO SÁNH TRÁI (CHỈ ĂN KHI TỐT HƠN)
+local function IsFruitBetter(newFruit, currentFruit)
+    if not currentFruit then return true end
+    
+    local newValue = 0
+    local currentValue = 0
+    
+    for name, value in pairs(FruitValue) do
+        if newFruit:find(name) then newValue = value end
+        if currentFruit:find(name) then currentValue = value end
+    end
+    
+    return newValue > currentValue + 10
+end
+
+-- HÀM NHẶT TRÁI TỐI ƯU
+local function CollectFruit(fruit)
+    if not fruit or not fruit:IsA("Part") then return end
+    
+    local fruitName = fruit.Name
+    local currentFruit = GetCurrentFruit()
+    
+    if not IsFruitBetter(fruitName, currentFruit) then
+        return false
+    end
+    
+    local character = Player.Character
+    if not character then return false end
+    
+    local rootPart = character:FindFirstChild("HumanoidRootPart")
+    if not rootPart then return false end
+    
+    -- Di chuyển và nhặt
+    rootPart.CFrame = CFrame.new(fruit.Position)
+    wait(0.3)
+    firetouchinterest(fruit, rootPart, 0)
+    wait(0.1)
+    firetouchinterest(fruit, rootPart, 1)
+    
+    return true
+end
+
+-- HÀM QUÉT TRÁI (GIỚI HẠN BÁN KÍNH)
+local function ScanFruits()
+    local character = Player.Character
+    if not character then return {} end
+    
+    local rootPart = character:FindFirstChild("HumanoidRootPart")
+    if not rootPart then return {} end
+    
+    local position = rootPart.Position
+    local fruits = {}
+    
+    for _, obj in pairs(Workspace:GetChildren()) do
+        if obj:IsA("Part") and obj.Name == "Fruit" then
+            local distance = (obj.Position - position).Magnitude
+            if distance < getgenv().Config.ScanRadius then
+                table.insert(fruits, obj)
+            end
+        end
+    end
+    
+    return fruits
+end
+
+-- HÀM ĐỔI SERVER (NHẸ, ÍT API CALL)
+local function ServerHop()
+    if not getgenv().Config.AutoServerHop then return end
+    
+    local success, response = pcall(function()
+        return game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?limit=20")
+    end)
+    
+    if not success then return end
+    
+    local data = game:GetService("HttpService"):JSONDecode(response)
+    local servers = {}
+    
+    if data and data.data then
+        for _, server in pairs(data.data) do
+            if server.playing < server.maxPlayers and server.id ~= game.JobId then
+                table.insert(servers, server.id)
+            end
+        end
+    end
+    
+    if #servers > 0 then
+        local newServer = servers[math.random(1, #servers)]
+        game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, newServer, Player)
+    end
+end
+
+-- HÀM MUA CHIP RAID
+local function BuyRaidChip()
+    if not getgenv().Config.AutoBuyChip then return end
+    
+    local fragments = ReplicatedStorage.Remotes.CommF_:InvokeServer("getFragments")
+    if fragments and fragments >= 1000 then
+        local raids = {"Flame", "Ice", "Quake", "Light", "Dark", "String", "Rumble", "Magma"}
+        local chip = raids[math.random(1, #raids)]
+        ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyChip", chip)
+        return true
+    end
+    return false
+end
+
+-- HÀM RAID TỰ ĐỘNG
+local function AutoRaid()
+    while getgenv().Config.AutoRaid do
+        wait(getgenv().Config.RaidDelay)
+        
+        pcall(function()
+            if getgenv().Config.AutoBuyChip then
+                BuyRaidChip()
+            end
+            
+            local chips = ReplicatedStorage.Remotes.CommF_:InvokeServer("getChips")
+            if chips and #chips > 0 then
+                local randomChip = chips[math.random(1, #chips)]
+                ReplicatedStorage.Remotes.CommF_:InvokeServer("Raids", "start", randomChip)
+                
+                wait(300) -- Chờ raid xong (5 phút)
+                
+                if getgenv().Config.AutoServerHop then
+                    wait(getgenv().Config.ServerHopDelay)
+                    ServerHop()
+                end
+            end
+        end)
+    end
+end
+
+-- HÀM TĂNG FPS
+local function BoostFPS()
+    spawn(function()
+        while getgenv().Config.FPSBooster do
+            -- Dọn dẹp effects
+            if Workspace:FindFirstChild("Effects") then
+                Workspace.Effects:ClearAllChildren()
+            end
+            
+            -- Giảm chất lượng
+            settings().Rendering.QualityLevel = 1
+            
+            wait(30)
+        end
+    end)
+end
+
+-- HÀM CHÍNH
+local function Main()
+    -- Chờ game load
+    repeat wait() until game:IsLoaded()
+    
+    -- Tăng FPS
+    if getgenv().Config.FPSBooster then
+        BoostFPS()
+    end
+    
+    -- Auto collect
+    spawn(function()
+        while getgenv().Config.AutoCollect do
+            wait(getgenv().Config.CheckInterval)
+            pcall(function()
+                local fruits = ScanFruits()
+                for _, fruit in pairs(fruits) do
+                    CollectFruit(fruit)
+                    wait(0.5)
+                end
+            end)
+        end
+    end)
+    
+    -- Auto raid
+    spawn(AutoRaid)
+    
+    -- Auto server hop định kỳ (30 phút/lần)
+    spawn(function()
+        while getgenv().Config.AutoServerHop do
+            wait(1800)
+            ServerHop()
+        end
+    end)
+    
+    -- Thông báo
+    game:StarterGui:SetCore("SendNotification", {
+        Title = "✅ KHỞI ĐỘNG",
+        Text = "Auto Fruit Pro - Full tính năng",
+        Duration = 3
+    })
+end
+
+-- CHẠY SCRIPT
+pcall(Main)
